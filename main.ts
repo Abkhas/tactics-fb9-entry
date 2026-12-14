@@ -53,7 +53,7 @@ try {
 // The dossier is what the judge reads. This receipt is what I check first: the game's file count
 // and bytes, the four screenshot slots in order, and the table counts the game promises at boot.
 
-const SLOT_NAMES = ['1-combo.jpg', '2-campaign.jpg', '3-victory.jpg'] as const;
+const SLOT_NAMES = ['1-combo.jpg', '2-campaign.jpg', '3-victory.jpg', '4-medals.jpg'] as const;
 
 /** Files and bytes under `dir`, the same way the dossier caps count them: regular files only. */
 function dirStats(dir: string): { files: number; bytes: number } {

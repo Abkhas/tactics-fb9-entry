@@ -10,7 +10,7 @@ import {
   loadMeta, saveMeta, loadRun, saveRun, clearRun, newRun, mapFor, battleSeed,
   rewardFor, applyRewards, earnedMedals, summarizeBattle,
 } from './campaign/campaign.js';
-import { shotMode, comboBattle, campaignShot, victoryShot } from './shots.js';
+import { shotMode, comboBattle, campaignShot, victoryShot, medalsShot } from './shots.js';
 
 const $ = (id) => document.getElementById(id);
 const SHOT = shotMode();
@@ -68,11 +68,17 @@ function boot() {
     return;
   }
   if (SHOT === 'combo') {
-    const { battle, run } = comboBattle();
+    const { battle, run, target } = comboBattle();
     state.run = run;
-    mountBattle(battle);
-    const foe = battle.foes()[0];
-    if (foe) arm(foe.x, foe.y);
+    mountBattle(battle, { shortOrders: 3 });
+    if (target) arm(target.x, target.y);
+    return;
+  }
+  if (SHOT === 'medals') {
+    const { run, medals } = medalsShot();
+    state.run = run;
+    screens.renderMedals(medals);
+    screens.show('medals');
     return;
   }
   if (SHOT === 'victory') {
@@ -103,7 +109,7 @@ function startBattle() {
   afterTurn();
 }
 
-function mountBattle(battle) {
+function mountBattle(battle, hudOpts = {}) {
   state.battle = battle;
   state.aim = null;
   state.selectedSkill = 0;
@@ -112,7 +118,7 @@ function mountBattle(battle) {
   hud = new Hud(battle, {
     onSkill: (i) => { state.selectedSkill = i; state.aim = null; refreshOverlay(); },
     onEndTurn: () => { if (state.battle.current?.side === 'ally') endTurn(); },
-  });
+  }, hudOpts);
   screens.show('battle');
   refresh();
 }

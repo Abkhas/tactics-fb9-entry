@@ -47,7 +47,7 @@ export function createBattle({ map, company, relics = [], runes = [], seed = 1, 
   const units = [];
   const log = [];
   const ledger = [];
-  const bridges = (map.lanes ?? []).map((lane, i) => ({ id: i, cells: lane.cells.map(([x, y]) => ({ x, y })), state: lane.state ?? 0, axis: lane.state ?? 0 }));
+  const bridges = (map.lanes ?? []).map((lane, i) => ({ id: i, cells: lane.cells.map(([x, y]) => ({ x, y })), state: lane.state ?? 0, axis: lane.state ?? 0, turns: 0 }));
   const events = [];
 
   const battle = {
@@ -64,6 +64,11 @@ export function createBattle({ map, company, relics = [], runes = [], seed = 1, 
     maxHit: 0,
     maxStatuses: 0,
     pushedWater: false,
+    shoves: 0,
+    bridgeTurns: 0,
+    bridgeFalls: 0,
+    tollPaid: 0,
+    tollMissed: 0,
     bigKill: false,
     telegraphDodged: false,
     medals: [],
@@ -176,6 +181,11 @@ export function createBattle({ map, company, relics = [], runes = [], seed = 1, 
   }
 
   // ---- bridges ----
+  // Every bridge turns a quarter (90 degrees) at the start of each round. A unit standing on
+  // a bridge that turns is shoved one cell along the bridge's new axis, and a shove into the
+  // canal drops it in the water. Holding a bridge costs the toll in clock tokens: when the
+  // company has no tokens, the crossing turns under it too.
+  const BRIDGE_TOLL = 2;
   battle.bridgeCells = () => {
     const set = new Set();
     for (const b of bridges) for (const c of b.cells) set.add(`${c.x},${c.y}`);
@@ -183,30 +193,55 @@ export function createBattle({ map, company, relics = [], runes = [], seed = 1, 
   };
   battle.laneAt = (x, y) => bridges.find((b) => b.cells.some((c) => c.x === x && c.y === y)) ?? null;
 
-  battle.rotateBridges = (force = false) => {
+  // Can the company pay to hold this bridge this round?
+  battle.canHoldBridge = (b) => {
+    const toll = mods.bridgeFree ? 0 : mods.bridgeToll ?? BRIDGE_TOLL;
+    return toll === 0 || battle.tokens >= toll;
+  };
+
+  battle.rotateBridges = () => {
     const rotated = [];
+    const shoved = [];
     for (const b of bridges) {
-      const near = battle.units.some((u) => !u.fallen && b.cells.some((c) => Math.abs(c.x - u.x) + Math.abs(c.y - u.y) <= 1));
-      if (!force && !near && !mods.alwaysRotate && !mods.rotateEveryRound) continue;
+      if (mods.bridgeSingle && rotated.length > 0) break;
+      const toll = mods.bridgeFree ? 0 : mods.bridgeToll ?? BRIDGE_TOLL;
+      if (battle.canHoldBridge(b) && toll > 0) {
+        battle.tokens -= toll;
+        battle.tollPaid += toll;
+      } else if (!battle.canHoldBridge(b)) {
+        battle.tollMissed += 1;
+        battle.say(`No tokens for the ${b.id + 1}. bridge: the crossing turns under the company.`, 'bad');
+      }
+      // A quarter turn: the axis swaps, so the bridge is 90 degrees from where it was.
       b.state = b.state === 0 ? 1 : 0;
+      b.turns += 1;
       rotated.push(b);
-      // A bridge turning under a unit shoves it off along the canal.
+      const dx = b.state === 0 ? 1 : 0;
+      const dy = b.state === 0 ? 0 : 1;
       for (const u of battle.units.filter((u) => !u.fallen && b.cells.some((c) => c.x === u.x && c.y === u.y))) {
         if (mods.immunePush) continue;
-        const dx = b.state === 0 ? 1 : 0, dy = b.state === 0 ? 0 : 1;
+        let moved = false;
         for (const [px, py] of [[dx, dy], [-dx, -dy], [dy, dx], [-dy, -dx]]) {
           const nx = u.x + px, ny = u.y + py;
           if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
           const t = battle.terrainAt(nx, ny);
           if (t.block || battle.unitAt(nx, ny)) continue;
           u.x = nx; u.y = ny; u.terrain = t;
+          battle.shoves += 1;
+          shoved.push(u);
           battle.say(`A bridge turns under ${u.name} and shoves it to ${nx + 1},${ny + 1}.`, 'info');
-          if (t.id === 'water') battle.hurt(u, 5, 'water');
+          if (t.id === 'water') {
+            battle.pushedWater = true;
+            battle.hurt(u, 6 + battle.round, 'water');
+            if (u.fallen && u.side === 'ally') battle.bridgeFalls += 1;
+            battle.say(`${u.name} is shoved into the canal.`, 'bad');
+          }
+          moved = true;
           break;
         }
+        if (!moved) battle.say(`A bridge turns under ${u.name}, but there is no room to shove it.`, 'info');
       }
     }
-    battle.bridgeTurns = (battle.bridgeTurns ?? 0) + rotated.length;
     if (rotated.length > 0) battle.emit('bridges', { count: rotated.length });
     return rotated;
   };
@@ -268,8 +303,8 @@ export function createBattle({ map, company, relics = [], runes = [], seed = 1, 
       for (const f of battle.foes()) battle.hurt(f, 6, 'tide');
     }
     battle.rotateBridges();
-    if (mods.doubleRotate) battle.rotateBridges(true);
-    battle.say(`Round ${battle.round}: the bridges turn.`, 'info');
+    if (mods.doubleRotate) battle.rotateBridges();
+    battle.say(`Round ${battle.round}: the bridges turn a quarter.`, 'info');
     if (mods.adjacentSlow) {
       for (const f of battle.foes()) {
         if (battle.allies().some((a) => Math.abs(a.x - f.x) + Math.abs(a.y - f.y) === 1)) applyStatus(battle, f, 'slow', 1, 'foe');

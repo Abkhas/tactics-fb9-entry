@@ -20,10 +20,10 @@ const PORT = 9333;
 const WIDTH = 1280;
 const HEIGHT = 720;
 const SHOTS = [
-  ['battle', '1-live-battle.jpg'],
-  ['market', '2-market.jpg'],
-  ['journal', '3-journal.jpg'],
-  ['victory', '4-victory.jpg'],
+  ['combo', '1-combo.jpg'],
+  ['campaign', '2-campaign.jpg'],
+  ['victory', '3-victory.jpg'],
+  ['medals', '4-medals.jpg'],
 ];
 
 const profile = join(tmpdir(), `reefcast-shots-${process.pid}`);

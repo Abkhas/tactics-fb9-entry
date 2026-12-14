@@ -9,9 +9,10 @@ import { STATUSES } from '../battle/rules.js';
 const $ = (id) => document.getElementById(id);
 
 export class Hud {
-  constructor(battle, handlers) {
+  constructor(battle, handlers, opts = {}) {
     this.battle = battle;
     this.h = handlers;
+    this.shortOrders = opts.shortOrders ?? 0;
     this.selectedSkill = 0;
     this.target = null;
     this.el = {
@@ -88,7 +89,8 @@ export class Hud {
       this.el.orders.innerHTML = `<p class="muted">${u && u.side === 'foe' ? `${u.name} is taking its turn…` : 'No order to give.'}</p>`;
       return;
     }
-    this.el.orders.innerHTML = u.skills.map((s, i) => {
+    const shown = this.shortOrders > 0 ? u.skills.slice(0, this.shortOrders) : u.skills;
+    this.el.orders.innerHTML = shown.map((s, i) => {
       const price = priceParts(u, s, b.mods);
       const can = b.canUse(u, s);
       const sel = i === this.selectedSkill ? ' sel' : '';
@@ -135,7 +137,8 @@ export class Hud {
     const boss = b.units.find((x) => x.telegraph && !x.fallen);
     if (!boss) { this.el.telegraph.classList.remove('on'); this.el.telegraph.innerHTML = ''; return; }
     this.el.telegraph.classList.add('on');
-    this.el.telegraph.innerHTML = `<b>TELEGRAPH</b> ${boss.name} winds up ${boss.telegraph.skill.name}: ${boss.telegraph.cells.length} cells marked for round ${boss.telegraph.round}.`;
+    const n = boss.telegraph.cells.length;
+    this.el.telegraph.innerHTML = `<b>TELEGRAPH</b> ${boss.name} winds up ${boss.telegraph.skill.name}: ${n} ${n === 1 ? 'cell' : 'cells'} marked for round ${boss.telegraph.round}.`;
   }
 
   renderLog() {
@@ -148,12 +151,12 @@ export class Hud {
   renderFooter() {
     if (!this.el.footer) return;
     const b = this.battle;
-    const bossDamage = 1;
+    const held = b.bridges.length > 0 && b.canHoldBridge(b.bridges[0]);
     this.el.footer.innerHTML = `
-      <span>HIT = 82 + 4×(SPD − SPD) − cover − daze + mark</span>
-      <span>DMG = ATK×% − armor/24 + mark + empower</span>
-      <span>KILL when DMG ≥ HP</span>
-      <span>AP ${b.apSpent} spent · ${b.ordersUsed} orders</span>`;
+      <span class="ft-line">HIT = 81 + 4×(SPD − SPD) − cover − daze + mark · DMG = ATK×% − armor/24 + mark + empower · KILL when DMG ≥ HP</span>
+      <span class="ft-line">Bridges turn 90° each round · toll 2 tokens · ${held ? 'held' : 'crossing lost'} · shoved ${b.shoves} · into canal ${b.bridgeFalls}</span>
+      <span class="ft-line">AP ${b.apSpent} spent · ${b.ordersUsed} orders played · ${b.tokens} tokens left</span>
+      <span class="ft-counts">14 classes · 56 skills · 36 relics · 28 runes · 28 foes · 10 bosses · 24 maps · 18 terrains · 24 edicts · 20 medals</span>`;
   }
 }
 

@@ -42,6 +42,7 @@ export function buildMods({ relics = [], runes = [], edicts = [] } = {}) {
     healCleanses: false, firstTurnSpeed: 0, bogSafe: false, riseEvery: 0, riseDamage: 0,
     thinIce: false, echoPenalty: 0, firstSkillPenalty: 0, bridgeSingle: false,
     doubleRotate: false, alwaysRotate: false, slowestFirst: false, noBurn: false,
+    bridgeToll: 2, bridgeFree: false,
     longRange: 1, telegraphMul: 1,
   };
   for (const id of relics) {
@@ -164,7 +165,7 @@ export function attackOf(unit, mods) {
 // Kept between 40 and 97. The roll draws one number from the battle's seeded source.
 
 export function hitChance(attacker, target, mods, opts = {}) {
-  let hit = 82 + 4 * (speedOf(attacker) - speedOf(target));
+  let hit = 81 + 4 * (speedOf(attacker) - speedOf(target));
   const cover = opts.cover ?? 0;
   hit -= cover * 10;
   if (attacker.statuses.daze) hit -= 20;
