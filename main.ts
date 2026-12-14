@@ -1,12 +1,10 @@
-// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
-// modules, no library and no network request), and the program hands it in. It copies game/ and
-// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
-// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
-// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
-// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
-// in screenshots/ (the first by name is the cover) and run it.
+// A working entry (Node 22, standard library only): the game is this directory's game/ folder,
+// plain static files a desktop browser loads offline (game/index.html and its ES modules, no
+// library and no network request), and the program hands it in. It copies game/ and screenshots/
+// from beside this file to /output and writes /output/dossier.json, the summary the judge reads,
+// with the vendored make.fun library. The game: CLOCKWORKS: Canal of the Nine Gates, a turn-based
+// tactics game on a bright isometric clockwork canal, where every order is paid in AP and clock
+// tokens and the bridges turn under the company's feet.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
@@ -55,7 +53,7 @@ try {
 // The dossier is what the judge reads. This receipt is what I check first: the game's file count
 // and bytes, the four screenshot slots in order, and the table counts the game promises at boot.
 
-const SLOT_NAMES = ['1-live-battle.jpg', '2-market.jpg', '3-journal.jpg', '4-victory.jpg'] as const;
+const SLOT_NAMES = ['1-combo.jpg', '2-campaign.jpg', '3-victory.jpg'] as const;
 
 /** Files and bytes under `dir`, the same way the dossier caps count them: regular files only. */
 function dirStats(dir: string): { files: number; bytes: number } {
@@ -76,14 +74,14 @@ function dirStats(dir: string): { files: number; bytes: number } {
 }
 
 if (process.exitCode !== 1) {
-  const data = await import(pathToFileURL(join(out, 'game', 'src', 'data', 'index.js')).href);
+  const data = await import(pathToFileURL(join(out, 'game', 'src', 'data', 'validate.js')).href);
   const tables = data.validateData();
   const shots = readdirSync(join(out, 'screenshots'))
     .filter((name) => !name.startsWith('.'))
     .sort();
   const missing = SLOT_NAMES.filter((name) => !shots.includes(name));
   const receipt = {
-    title: 'REEFCAST (working title)',
+    title: 'CLOCKWORKS: Canal of the Nine Gates',
     game: dirStats(join(out, 'game')),
     screenshots: { count: shots.length, slots: shots, missing },
     tables,

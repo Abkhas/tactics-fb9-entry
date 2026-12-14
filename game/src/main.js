@@ -1,172 +1,287 @@
-// REEFCAST: boot, the screen stack, the cast, and the one loop that draws the
-// reef while the active screen does its own work.
-import { WIDTH, HEIGHT } from './config.js';
-import { mulberry32 } from './random.js';
-import { validateData, SPOTS_BY_ID } from './data/index.js';
-import { newState, loadoutStats, nextUid } from './state.js';
-import { saveGame, loadGame } from './save.js';
-import { createInput } from './input.js';
-import { createReef } from './scene/reef.js';
-import { createBattle } from './systems/battle.js';
-import { pickSpecies, makeCatch } from './systems/cast.js';
-import { recordCatch } from './systems/journal.js';
-import { el } from './ui/dom.js';
-import { createHud } from './ui/hud.js';
-import { createTitleScreen } from './ui/title-screen.js';
-import { createBattleScreen } from './ui/battle-screen.js';
-import { createMarketScreen } from './ui/market-screen.js';
-import { createJournalScreen } from './ui/journal-screen.js';
-import { createVictoryScreen } from './ui/victory-screen.js';
-import { shotName, stageShot } from './shots.js';
+// CLOCKWORKS: Canal of the Nine Gates. Boots the game, wires the screens to the battle,
+// and runs the small loop that draws the board. Input: mouse on the canal, keys on menus.
 
-validateData();
+import { Board } from './render/board.js';
+import { Hud } from './ui/hud.js';
+import { Screens } from './ui/screens.js';
+import { createBattle } from './battle/battle.js';
+import { CLASSES } from './data/classes.js';
+import {
+  loadMeta, saveMeta, loadRun, saveRun, clearRun, newRun, mapFor, battleSeed,
+  rewardFor, applyRewards, earnedMedals, summarizeBattle,
+} from './campaign/campaign.js';
+import { shotMode, comboBattle, campaignShot, victoryShot } from './shots.js';
 
-const shot = shotName();
-const canvas = document.querySelector('#game');
-canvas.width = WIDTH;
-canvas.height = HEIGHT;
-const ctx = canvas.getContext('2d');
-const uiRoot = document.querySelector('#ui');
+const $ = (id) => document.getElementById(id);
+const SHOT = shotMode();
 
-const state = shot ? newState(11) : (loadGame() ?? newState(7));
-const input = createInput(canvas);
-const game = {
-  state,
-  input,
-  canvas,
-  ctx,
-  rng: mulberry32((state.seed ?? 7) * 7919 + state.day * 31),
-  reef: createReef(state.seed ?? 7),
-  t: 0,
-  frozen: false,
+const state = {
+  meta: loadMeta(),
+  run: null,
   battle: null,
-  screen: null,
-  screens: {},
-  toastTimer: 0,
+  aim: null,          // the cell a skill is aimed at, waiting for a second click
+  selectedSkill: 0,
+  busy: false,
+  finished: false,
 };
 
-const hud = createHud(uiRoot);
-const toastNode = el('div', 'toast hidden');
-uiRoot.append(toastNode);
+const board = new Board($('board'));
+let hud = null;
 
-function toast(text) {
-  toastNode.textContent = text;
-  toastNode.classList.remove('hidden');
-  game.toastTimer = 2.6;
-}
+const screens = new Screens({
+  onNewRun: () => {
+    state.run = newRun(['locksmith', 'dykewright', 'bellkeeper']);
+    screens.renderSelect(state.run, 0);
+    screens.show('select');
+  },
+  onContinue: () => {
+    const run = loadRun();
+    if (!run) return;
+    state.run = run;
+    startBattle();
+  },
+  onSelectFocus: (i) => { selectFocus = i; screens.renderSelect(state.run, i); },
+  onSelectToggle: (i) => {
+    const run = state.run;
+    const cls = CLASSES[i];
+    if (!cls) return;
+    const at = run.company.indexOf(cls.id);
+    if (at >= 0) run.company.splice(at, 1);
+    else if (run.company.length < 3) run.company.push(cls.id);
+    selectFocus = screens.pickFocus(run, i);
+    screens.renderSelect(run, selectFocus);
+  },
+  onBegin: () => { if (state.run.company.length === 3) startBattle(); },
+  onNextMap: () => { saveRun(state.run); startBattle(); },
+  onRetry: () => startBattle(),
+  onTitle: () => { state.battle = null; board.attach(null); screens.renderTitle(state.meta, !!loadRun()); screens.show('title'); },
+});
 
-function save() {
-  if (!shot) saveGame(state);
-}
+let selectFocus = 0;
 
-function refreshHud() {
-  hud.update(state);
-}
-
-function setScreen(name) {
-  if (!game.screens[name]) return;
-  game.screens[game.screen]?.leave?.();
-  for (const [key, screen] of Object.entries(game.screens)) {
-    screen.node.classList.toggle('hidden', key !== name);
-  }
-  game.screen = name;
-  state.screen = name;
-  game.screens[name].enter?.();
-  refreshHud();
-  save();
-}
-
-function cast() {
-  if (state.hand) {
-    setScreen('market');
-    toast('Settle the fish in hand first.');
+// ---- boot ----
+function boot() {
+  if (SHOT === 'campaign') {
+    state.run = campaignShot();
+    screens.renderSelect(state.run, 0);
+    screens.show('select');
     return;
   }
-  const spot = SPOTS_BY_ID.get(state.spotId);
-  const species = pickSpecies(state, spot, game.rng);
-  const battle = createBattle({ ...species, fightPower: species.fight.power }, loadoutStats(state), game.rng);
-  const catchFish = makeCatch(state, species, spot, game.rng, nextUid(state));
-  state.stats.casts += 1;
-  game.battle = {
-    species,
-    grams: catchFish.grams,
-    scale: 1.3 + Math.min(1.9, Math.sqrt(catchFish.grams / 1000) / 5),
-    battle,
-    catchFish,
-    phase: 'waiting',
-    wait: 1.1 + game.rng() * 1.0,
-    time: 0,
-    hold: 0,
-  };
-  setScreen('battle');
-}
-
-function landFish() {
-  const fight = game.battle;
-  if (!fight) return;
-  const fish = fight.catchFish;
-  state.stats.landed += 1;
-  state.stats.bestGrams = Math.max(state.stats.bestGrams, fish.grams);
-  const first = recordCatch(state.journal, fish);
-  state.hand = fish;
-  if (first) toast(`New species: ${fish.name}`);
-  setScreen('market');
-}
-
-game.toast = toast;
-game.setScreen = setScreen;
-game.cast = cast;
-game.landFish = landFish;
-game.refreshHud = refreshHud;
-game.save = save;
-
-game.screens = {
-  title: createTitleScreen(game),
-  battle: createBattleScreen(game),
-  market: createMarketScreen(game),
-  journal: createJournalScreen(game),
-  victory: createVictoryScreen(game),
-};
-for (const screen of Object.values(game.screens)) uiRoot.append(screen.node);
-
-function handleKeys() {
-  if (input.wasPressed('Enter')) {
-    if (game.screen === 'title') cast();
-    else if (game.screen === 'market' && !state.hand) cast();
+  if (SHOT === 'combo') {
+    const { battle, run } = comboBattle();
+    state.run = run;
+    mountBattle(battle);
+    const foe = battle.foes()[0];
+    if (foe) arm(foe.x, foe.y);
+    return;
   }
-  if (input.wasPressed('KeyB')) {
-    if (game.battle) setScreen('battle');
-    else cast();
+  if (SHOT === 'victory') {
+    const { battle, run, won } = victoryShot();
+    state.run = run;
+    mountBattle(battle);
+    finishBattle(won);
+    return;
   }
-  if (input.wasPressed('KeyM')) setScreen('market');
-  if (input.wasPressed('KeyJ')) setScreen('journal');
-  if (input.wasPressed('KeyV')) setScreen('victory');
-  if (input.wasPressed('Escape')) setScreen('title');
+  screens.renderTitle(state.meta, !!loadRun());
+  screens.show('title');
+  requestAnimationFrame(loop);
 }
 
-let last = performance.now();
-function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
-  last = now;
-  game.t += dt;
-  if (!game.frozen) {
-    handleKeys();
-    game.screens[game.screen]?.update?.(dt);
-    if (game.toastTimer > 0) {
-      game.toastTimer -= dt;
-      if (game.toastTimer <= 0) toastNode.classList.add('hidden');
+// ---- battle ----
+function startBattle() {
+  const run = state.run;
+  if (!run) return;
+  const map = mapFor(run);
+  const battle = createBattle({
+    map, company: run.company, relics: run.relics, runes: run.runes, seed: battleSeed(run), rank: run.mapIndex,
+    onEvent: (ev) => { if (ev.type === 'won') setTimeout(() => finishBattle(true), 350); if (ev.type === 'lost') setTimeout(() => finishBattle(false), 350); },
+  });
+  state.finished = false;
+  saveRun(run);
+  mountBattle(battle);
+  battle.begin();
+  afterTurn();
+}
+
+function mountBattle(battle) {
+  state.battle = battle;
+  state.aim = null;
+  state.selectedSkill = 0;
+  state.busy = false;
+  board.attach(battle);
+  hud = new Hud(battle, {
+    onSkill: (i) => { state.selectedSkill = i; state.aim = null; refreshOverlay(); },
+    onEndTurn: () => { if (state.battle.current?.side === 'ally') endTurn(); },
+  });
+  screens.show('battle');
+  refresh();
+}
+
+function refresh() {
+  const b = state.battle;
+  if (!b) return;
+  hud.render();
+  refreshOverlay();
+}
+
+function refreshOverlay() {
+  const b = state.battle;
+  if (!b || !b.current) { board.setOverlay(null); return; }
+  const u = b.current;
+  const ov = { cells: new Map(), path: [], target: state.aim, telegraph: [] };
+  // the boss's marked cells always show
+  for (const x of b.units) if (x.telegraph) for (const [tx, ty] of x.telegraph.cells) ov.telegraph.push([tx, ty]);
+  if (u.side === 'ally') {
+    const cells = b.legalMoves(u);
+    for (const [key] of cells) ov.cells.set(key, 'rgba(80,200,180,0.16)');
+    const skill = u.skills[state.selectedSkill];
+    if (skill && !u.usedSkill) {
+      for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) {
+        const d = Math.abs(x - u.x) + Math.abs(y - u.y);
+        if (d >= 1 && d <= skill.range && (skill.shape !== 'line' || x === u.x || y === u.y)) {
+          ov.cells.set(`${x},${y}`, 'rgba(230,150,80,0.14)');
+        }
+      }
     }
-    hud.update(state);
   }
-  game.screens[game.screen]?.draw?.(ctx);
-  input.endFrame();
-  requestAnimationFrame(frame);
+  board.setOverlay(ov);
 }
 
-if (shot) {
-  game.t = 4.2;
-  stageShot(game, shot);
-} else {
-  setScreen('title');
+function afterTurn() {
+  const b = state.battle;
+  if (!b || state.finished) return;
+  if (b.phase === 'won' || b.phase === 'lost') { finishBattle(b.phase === 'won'); return; }
+  if (!b.current) { b.begin(); }
+  refresh();
+  if (b.current?.side === 'foe') {
+    state.busy = true;
+    setTimeout(() => {
+      if (state.battle !== b || state.finished) return;
+      b.runFoeTurn(b.current);
+      b.endTurn();
+      state.busy = false;
+      afterTurn();
+    }, 520);
+  }
 }
-requestAnimationFrame(frame);
+
+function endTurn() {
+  const b = state.battle;
+  if (!b || !b.current) return;
+  b.endTurn();
+  b.begin();
+  state.aim = null;
+  afterTurn();
+}
+
+function arm(x, y) {
+  state.aim = [x, y];
+  hud.target = [x, y];
+  hud.render();
+  refreshOverlay();
+}
+
+function onCell(cell) {
+  const b = state.battle;
+  if (!b || state.busy || state.finished) return;
+  const u = b.current;
+  if (!u || u.side !== 'ally') return;
+  if (cell.x < 0 || cell.y < 0 || cell.x >= b.w || cell.y >= b.h) return;
+  const there = b.unitAt(cell.x, cell.y);
+  if (there && there.side !== 'ally' && !u.usedSkill) {
+    if (state.aim && state.aim[0] === cell.x && state.aim[1] === cell.y) {
+      const r = b.useSkill(u, state.selectedSkill, cell.x, cell.y);
+      if (r && !r.refused) {
+        state.aim = null;
+        if (r.telegraph) { afterTurn(); return; }
+        endTurn();
+        return;
+      }
+    }
+    arm(cell.x, cell.y);
+    return;
+  }
+  if (!there) {
+    const mv = b.moveTo(u, cell.x, cell.y);
+    if (mv.ok) { refresh(); return; }
+  }
+  if (there && there.side === 'ally' && there !== u) {
+    // aim a friendly order at a companion
+    if (state.aim && state.aim[0] === cell.x && state.aim[1] === cell.y) {
+      const r = b.useSkill(u, state.selectedSkill, cell.x, cell.y);
+      if (r && !r.refused) { state.aim = null; endTurn(); return; }
+    }
+    arm(cell.x, cell.y);
+  }
+}
+
+board.onCellClick = onCell;
+
+// ---- the end of a battle ----
+function finishBattle(won) {
+  const b = state.battle;
+  const run = state.run;
+  if (!b || !run || state.finished) return;
+  state.finished = true;
+  const summary = summarizeBattle(b, run);
+  const medals = earnedMedals(summary);
+  for (const id of medals) if (!state.meta.medals.includes(id)) state.meta.medals.push(id);
+  if (won) {
+    state.meta.wins += 1;
+    const picks = rewardFor(run);
+    applyRewards(run, picks, b.map);
+    saveRun(run);
+    screens.renderVictory(b, run, picks, medals, true);
+  } else {
+    screens.renderVictory(b, run, [], medals, false);
+  }
+  saveMeta(state.meta);
+  screens.show('victory');
+  if (SHOT) requestAnimationFrame(loop);
+}
+
+// ---- drawing ----
+let last = 0;
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
+  last = now;
+  if (screens.current === 'battle' || SHOT === 'combo') board.frame(dt);
+  requestAnimationFrame(loop);
+}
+
+// ---- keys ----
+window.addEventListener('keydown', (ev) => {
+  const s = screens.current;
+  if (s === 'title') {
+    if (ev.key === 'ArrowUp') { screens.menuMove(-1); screens.renderTitle(state.meta, !!loadRun()); }
+    if (ev.key === 'ArrowDown') { screens.menuMove(1); screens.renderTitle(state.meta, !!loadRun()); }
+    if (ev.key === 'Enter') screens.chooseMenu(screens.menuItems[screens.menuIndex]?.id);
+  } else if (s === 'select') {
+    if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
+      const d = ev.key === 'ArrowUp' ? -1 : 1;
+      selectFocus = (selectFocus + d + 14) % 14;
+      screens.renderSelect(state.run, selectFocus);
+    }
+    if (ev.key === 'Enter') screens.h.onSelectToggle(selectFocus);
+    if (ev.key === ' ') { if (state.run.company.length === 3) startBattle(); }
+    if (ev.key === 'Escape') screens.h.onTitle();
+  } else if (s === 'catalog') {
+    if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') screens.catalogMove(ev.key === 'ArrowLeft' ? -1 : 1);
+    if (ev.key === 'Escape') screens.h.onTitle();
+  } else if (s === 'medals') {
+    if (ev.key === 'Escape') screens.h.onTitle();
+  } else if (s === 'battle') {
+    if (ev.key === 'Escape') screens.h.onTitle();
+    if (ev.key === ' ') { ev.preventDefault(); if (state.battle?.current?.side === 'ally') endTurn(); }
+    if (/^[1-4]$/.test(ev.key) && hud) {
+      state.selectedSkill = Number(ev.key) - 1;
+      state.aim = null;
+      hud.render();
+      refreshOverlay();
+    }
+  }
+});
+
+// ---- go ----
+boot();
+if (SHOT !== 'campaign' && SHOT !== 'victory') requestAnimationFrame(loop);

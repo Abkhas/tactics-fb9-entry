@@ -1,17 +1,64 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>REEFCAST · working title</title>
-    <meta name="description" content="A bright reef fishing game: cast, fight, market, journal. Data-driven and exact with its money." />
-    <link rel="stylesheet" href="./styles.css" />
-  </head>
-  <body>
-    <main id="stage">
-      <canvas id="game" width="1280" height="720" tabindex="0" aria-label="Reef fishing game"></canvas>
-      <div id="ui"></div>
-    </main>
-    <script type="module" src="./src/main.js"></script>
-  </body>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CLOCKWORKS: Canal of the Nine Gates</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main id="stages">
+    <section id="screen-title" class="screen">
+      <div class="title-plate">
+        <p class="kicker">A CLOCKWORK TACTICS</p>
+        <h1>CLOCKWORKS</h1>
+        <p class="subtitle">Canal of the Nine Gates</p>
+        <nav class="menu" id="title-menu"></nav>
+        <p class="hint" id="title-hint">Up / Down choose &middot; Enter confirm &middot; Esc back</p>
+      </div>
+    </section>
+    <section id="screen-select" class="screen hidden">
+      <header class="topbar"><h2 id="select-title">Company Roster</h2><span class="clock-tag" id="select-clock">0 tokens</span></header>
+      <div id="select-body"></div>
+      <footer class="bottombar" id="select-footer"><span class="hint">Up / Down choose &middot; Enter confirm &middot; Esc back</span></footer>
+    </section>
+    <section id="screen-battle" class="screen hidden">
+      <header id="hud-top">
+        <span id="hud-round" class="pill">Round 1</span>
+        <span id="turn-strip"></span>
+        <span class="pill clock"><span id="clock-dial"></span><b id="hud-tokens">10</b> clock tokens</span>
+        <span class="pill ap">AP <b id="hud-ap">0</b></span>
+      </header>
+      <div id="telegraph-banner"></div>
+      <div id="stage">
+        <div id="board-wrap"><canvas id="board" width="1152" height="600"></canvas></div>
+        <aside id="side">
+          <div id="unit-card"></div>
+          <div id="orders"></div>
+          <div id="preview"></div>
+          <ul id="battle-log"></ul>
+        </aside>
+      </div>
+      <footer id="hud-footer"></footer>
+      <div id="banner" class="hidden"></div>
+    </section>
+    <section id="screen-victory" class="screen hidden">
+      <div class="panel wide" id="victory-body"></div>
+    </section>
+    <section id="screen-gameover" class="screen hidden">
+      <div class="panel wide" id="gameover-body"></div>
+    </section>
+    <section id="screen-catalog" class="screen hidden">
+      <header class="topbar"><h2 id="catalog-title">Catalog</h2><span class="clock-tag" id="catalog-count"></span></header>
+      <div id="catalog-body" class="catalog-body"></div>
+      <footer class="bottombar"><span class="hint">Left / Right page &middot; Esc back</span></footer>
+    </section>
+    <section id="screen-medals" class="screen hidden">
+      <header class="topbar"><h2>Medals</h2><span class="clock-tag" id="medal-count"></span></header>
+      <div id="medal-body" class="catalog-body"></div>
+      <footer class="bottombar"><span class="hint">Esc back</span></footer>
+    </section>
+  </main>
+  <script type="module" src="src/main.js"></script>
+</body>
 </html>
